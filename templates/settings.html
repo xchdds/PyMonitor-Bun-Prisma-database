@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block title %}系统设置 · PyMonitor{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">SYSTEM SETTINGS / 05</div><h1>系统设置<span class="accent">.</span></h1><p class="muted">账户安全、通知配置与数据保护</p></div></div>
+<div class="panel settings-panel"><h2>Telegram 通知设置</h2><p class="muted">面板配置优先于环境变量；留空不会覆盖已经保存的 Token。原有故障与恢复通知触发逻辑保持不变。</p>
+<form method="post" class="form-stack narrow"><input type="hidden" name="action" value="telegram">
+<label>Bot Token</label><input type="password" name="telegram_bot_token" autocomplete="new-password" placeholder="{% if telegram_configured %}已配置（留空保持不变）{% else %}输入 Telegram Bot Token{% endif %}">
+<label>Chat ID</label><input type="text" name="telegram_chat_id" placeholder="{% if telegram_chat_configured %}已配置（留空保持不变）{% else %}输入 Telegram Chat ID{% endif %}">
+<div class="check-row"><label><input type="checkbox" name="telegram_enabled" {% if telegram_enabled %}checked{% endif %}> 启用 Telegram 通知</label></div>
+<div class="check-row"><label><input type="checkbox" name="telegram_down" {% if telegram_down %}checked{% endif %}> 发送故障通知</label></div>
+<div class="check-row"><label><input type="checkbox" name="telegram_recovery" {% if telegram_recovery %}checked{% endif %}> 发送恢复通知</label></div>
+<div class="check-row"><label><input type="checkbox" name="clear_token"> 清除面板保存的 Token（清除后回退到环境变量）</label></div>
+<div class="check-row"><label><input type="checkbox" name="clear_chat"> 清除面板保存的 Chat ID（清除后回退到环境变量）</label></div>
+<button class="btn primary">保存 Telegram 设置</button></form>
+<form method="post" action="{{ url_for('telegram_test') }}" class="inline-form"><button class="btn ghost">发送测试消息</button></form>
+<p class="tiny muted">Token 使用 SECRET_KEY 派生密钥加密存储，页面不会回显明文。请妥善保管 SECRET_KEY，变更后需先迁移加密配置。</p></div>
+<div class="panel settings-panel"><h2>JSON 本地备份与恢复</h2><p class="muted">流式导出、分批导入，固定文件名，不在服务器累积多份导出文件。</p><a class="btn primary" href="{{ url_for('backup_json') }}">下载 pymonitor-backup.json</a>
+<hr><form method="post" action="{{ url_for('restore_json') }}" enctype="multipart/form-data" class="form-stack narrow" onsubmit="return confirm('恢复将完整替换当前业务数据。系统会先创建数据库安全快照，确定继续吗？')"><label>选择本地 JSON 备份文件</label><input type="file" name="backup_file" accept=".json,application/json" required><button class="btn danger">验证并恢复数据</button></form><p class="tiny muted">恢复前自动创建单份安全快照；支持最大 64 MB 的 JSON 文件。</p></div>
+<div class="panel settings-panel"><h2>MySQL 远程备份接口</h2><p class="muted">原 SQLite 数据库继续作为主数据库运行。此功能仅将当前数据快照备份到 MySQL，不改变原有监控读写逻辑。</p>
+<form method="post" class="form-stack narrow"><input type="hidden" name="action" value="mysql_save">
+<label>MySQL 主机地址</label><input name="mysql_host" value="{{ mysql_cfg.host }}" required placeholder="例如 mysql.example.com">
+<label>端口</label><input name="mysql_port" value="{{ mysql_cfg.port }}" required inputmode="numeric">
+<label>数据库名称</label><input name="mysql_database" value="{{ mysql_cfg.database }}" required>
+<label>用户名</label><input name="mysql_user" value="{{ mysql_cfg.user }}" required>
+<label>密码</label><input type="password" name="mysql_password" autocomplete="new-password" placeholder="{% if mysql_configured %}已保存（留空保持不变）{% else %}输入 MySQL 密码{% endif %}">
+<div class="check-row"><label><input type="checkbox" name="mysql_auto_enabled" {% if mysql_cfg.auto %}checked{% endif %}> 启用每日自动备份（每 24 小时执行一次）</label></div>
+<button class="btn primary">保存 MySQL 配置</button></form>
+<div class="inline-form"><form method="post" action="{{ url_for('mysql_test') }}" style="display:inline"><button class="btn ghost">测试数据库连接</button></form> <form method="post" action="{{ url_for('mysql_backup_now') }}" style="display:inline" onsubmit="return confirm('现在将当前 SQLite 数据完整备份到 MySQL，确定继续吗？')"><button class="btn primary">立即备份到 MySQL</button></form></div>
+<div class="info-list"><div><span>连接状态</span><strong>{{ '已连接' if mysql_ready else ('已配置，尚未验证' if mysql_configured else '未配置') }}</strong></div><div><span>自动备份</span><strong>{{ '已启用' if mysql_cfg.auto else '未启用' }}</strong></div></div>
+<hr><h3>最近 10 条 MySQL 备份</h3>{% if mysql_backups %}<div class="table-scroll"><table><thead><tr><th>备份编号</th><th>创建时间</th><th>大小</th><th>操作</th></tr></thead><tbody>{% for item in mysql_backups %}<tr><td>#{{ item[0] }}</td><td>{{ format_time(item[1], 'Asia/Shanghai') }}</td><td>{{ '%.1f'|format(item[2] / 1024) }} KB</td><td><form method="post" action="{{ url_for('mysql_restore_backup', backup_id=item[0]) }}" onsubmit="return confirm('恢复将替换当前 SQLite 业务数据。恢复前会创建安全快照，确定继续吗？')"><button class="btn danger">恢复此备份</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="tiny muted">暂无备份记录。保存配置并测试连接后，可以立即创建第一份备份。</p>{% endif %}
+<p class="tiny muted">MySQL 中会创建独立的 pymonitor_backups 表，每次备份保存完整 JSON 快照及 SHA-256 校验值。密码使用现有 SECRET_KEY 加密保存在 SQLite 设置表中；请保持 SECRET_KEY 稳定。</p></div>
+<div class="panel settings-panel"><h2>修改管理员密码</h2><p class="muted">建议使用至少 10 位的强密码。</p><form method="post" class="form-stack narrow"><input type="hidden" name="action" value="password"><label>新密码</label><input type="password" name="new_password" minlength="10" required placeholder="输入新的管理员密码"><button class="btn primary">更新密码</button></form></div>
+<div class="panel settings-panel"><h2>全球区域检测节点</h2><p class="muted">需要在六个真实地区部署轻量 Agent。节点未部署前显示“等待节点”，不会伪造检测结果。</p><div class="info-list"><div><span>中央认证密钥</span><strong>{{ '已配置' if region_agent_ready else '尚未配置' }}</strong></div><div><span>节点程序</span><strong><a href="{{ url_for('download_agent') }}">下载 region_agent.py</a></strong></div><div><span>部署地区</span><strong>新加坡、日本、美国、德国、法国、澳大利亚</strong></div></div><p class="tiny muted">在 AlwaysData 设置 REGION_AGENT_TOKEN 为一段随机长密钥；六个节点设置相同 PYMONITOR_AGENT_TOKEN，并分别设置 PYMONITOR_REGION=sg/jp/us/de/fr/au 和 PYMONITOR_URL=https://你的监控域名。每个地区必须部署在当地真实服务器。</p></div>
+<div class="panel settings-panel"><h2>系统运行信息</h2><div class="info-list"><div><span>版本</span><strong>4.1</strong></div><div><span>默认项目时区</span><strong>Asia/Shanghai</strong></div><div><span>数据库</span><strong>SQLite</strong></div><div><span>区域节点</span><strong>外部轻量 Agent</strong></div></div></div>
+{% endblock %}
